@@ -1,46 +1,51 @@
-name: Deploy to S3 (OIDC)
+name: Upload Python Source to S3 (OIDC)
 
 on:
   push:
-    branches: [ "main" ]
+    # 모든 브랜치에서 감지하되, 아래 파일 변경이 있을 때만 실행
+    branches: ["**"]
+    paths:
+      - "**/*.py"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "poetry.lock"
+      - ".github/workflows/main.yml"   # ✅ 실제 워크플로 파일명으로 수정
+  workflow_dispatch:                   # ✅ Actions 화면에서 수동 실행 버튼
 
 permissions:
-  id-token: write   # OIDC 토큰 발급에 필요
+  id-token: write
   contents: read
 
 env:
   AWS_REGION: ap-northeast-2
-  S3_BUCKET: my-static-site-bucket
-  BUILD_DIR: dist   # React/Vite면 보통 dist, Next export면 out 등
+  S3_BUCKET: lucas-s3-test
+  S3_PREFIX: myapp
 
 jobs:
-  deploy:
+  upload:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      # ✅ AWS 인증: GitHub OIDC -> AWS IAM Role Assume
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::123456789012:role/GitHubActionsDeployRole
           aws-region: ${{ env.AWS_REGION }}
 
-      # ✅ S3 업로드(동기화)
-      - name: Sync to S3
+      - name: Sync repo to S3 (source upload)
         run: |
-          aws s3 sync "${{ env.BUILD_DIR }}/" "s3://${{ env.S3_BUCKET }}/" --delete
+          aws s3 sync . "s3://${{ env.S3_BUCKET }}/${{ env.S3_PREFIX }}/" \
+            --delete \
+            --exclude ".git/*" \
+            --exclude ".github/*" \
+            --exclude "__pycache__/*" \
+            --exclude ".venv/*" \
+            --exclude "venv/*" \
+            --exclude ".pytest_cache/*" \
+            --exclude ".mypy_cache/*" \
+            --exclude ".idea/*" \
+            --exclude ".vscode/*"
+
